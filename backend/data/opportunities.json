@@ -1,0 +1,42 @@
+[
+  {
+    "id": 1,
+    "title": "Frontend Developer Intern",
+    "type": "Internship",
+    "company": "TechCorp",
+    "domain": "Web Development",
+    "skills": ["react", "javascript", "css"],
+    "eligibleYears": [3, 4],
+    "deadline": "2025-11-20"
+  },
+  {
+    "id": 2,
+    "title": "AI Research Hackathon",
+    "type": "Hackathon",
+    "company": "OpenAI Community",
+    "domain": "Artificial Intelligence",
+    "skills": ["python", "pytorch", "problem solving"],
+    "eligibleYears": [1, 2, 3, 4],
+    "deadline": "2025-12-01"
+  },
+  {
+    "id": 3,
+    "title": "Cybersecurity Scholarship",
+    "type": "Scholarship",
+    "company": "SecureNet",
+    "domain": "Cybersecurity",
+    "skills": ["networking", "linux"],
+    "eligibleYears": [2, 3],
+    "deadline": "2025-10-30"
+  },
+  {
+    "id": 4,
+    "title": "Backend Engineering Intern",
+    "type": "Internship",
+    "company": "DataSystems",
+    "domain": "Web Development",
+    "skills": ["node.js", "sql", "java"],
+    "eligibleYears": [3, 4],
+    "deadline": "2025-11-15"
+  }
+]
