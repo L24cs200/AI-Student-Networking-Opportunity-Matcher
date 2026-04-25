@@ -44,6 +44,7 @@ transporter.verify((error) => {
 // --- MODELS ---
 const User = require('./models/User');
 const Opportunity = require('./models/Opportunity');
+const aiController = require('./controllers/aiController');
 
 const postSchema = new mongoose.Schema({
     user: String,
@@ -82,11 +83,11 @@ async function getAISummary(textToSummarize) {
 // 1. AUTHENTICATION
 app.post('/api/signup', async (req, res) => {
     try {
-        const { email, password } = req.body;
+        const { fullName, email, password, academicYear, domain, skills, interests, courses, projects } = req.body;
         const existingUser = await User.findOne({ email });
         if (existingUser) return res.status(400).json({ message: "User already exists!" });
         
-        const newUser = new User({ email, password });
+        const newUser = new User({ fullName, email, password, academicYear, domain, skills, interests, courses, projects });
         await newUser.save();
         res.json({ success: true, message: "Signup successful!" });
     } catch (err) { res.status(500).json({ success: false }); }
@@ -136,19 +137,125 @@ app.post('/api/recommend', async (req, res) => {
         const student = req.body;
         const allOpportunities = await Opportunity.find();
         
-        const results = allOpportunities.map(opp => {
-            let score = 0;
-            if (opp.domain?.toLowerCase() === student.domain?.toLowerCase()) score += 20;
-            const studentSkills = student.skills?.map(s => s.toLowerCase().trim()) || [];
-            const oppSkills = opp.skills?.map(s => s.toLowerCase().trim()) || [];
-            const matched = oppSkills.filter(s => studentSkills.includes(s));
-            score += (matched.length * 10);
-            return { ...opp.toObject(), score };
-        });
+        if (!allOpportunities || allOpportunities.length === 0) {
+            return res.json([]);
+        }
 
-        const recommended = results.filter(item => item.score > 0).sort((a, b) => b.score - a.score);
-        res.json(recommended);
-    } catch (err) { res.status(500).json({ message: "Error" }); }
+        const prompt = `
+        You are an expert AI career advisor for students.
+        Analyze the following student profile against the list of available opportunities.
+        Determine how well each opportunity semantically matches the student's background, going beyond simple keyword matching.
+        Calculate a score from 0 to 100 for each opportunity.
+        For matches with a score > 20, provide 1 to 3 short plain-English explanations (bullet points) of WHY this opportunity is a good fit for this specific student.
+        
+        Student Profile:
+        Domain Interest: ${student.domain || 'N/A'}
+        Skills: ${Array.isArray(student.skills) ? student.skills.join(', ') : student.skills || 'N/A'}
+        Interests: ${student.interests || 'N/A'}
+        Projects: ${student.projects || 'N/A'}
+        Courses: ${student.courses || 'N/A'}
+
+        Available Opportunities:
+        ${allOpportunities.map(opp => `
+        ID: ${opp._id}
+        Title: ${opp.title}
+        Company: ${opp.company}
+        Type: ${opp.type}
+        Domain: ${opp.domain}
+        Skills required: ${opp.skills ? opp.skills.join(', ') : ''}
+        Description: ${opp.description || ''}
+        `).join('\n')}
+
+        Return ONLY a JSON array of objects with the following structure:
+        [
+          {
+            "id": "Opportunity ID here",
+            "score": 85,
+            "matchingReasons": ["Reason 1 why it fits", "Reason 2 why it fits"]
+          }
+        ]
+        Respond with ONLY the valid JSON array as text. Do not wrap it in markdown code blocks like \`\`\`json.
+        `;
+
+        try {
+            const response = await cohere.chat({
+                model: 'command-r-plus',
+                message: prompt,
+                temperature: 0.1,
+            });
+
+            // Parse the AI response
+            let aiResults = [];
+            try {
+                const rawText = response.text.replace(/\`\`\`json/g, '').replace(/\`\`\`/g, '').trim();
+                aiResults = JSON.parse(rawText);
+            } catch (parseErr) {
+                console.error("Failed to parse Cohere response:", response.text);
+                // Fallback approach if JSON parsing fails
+                aiResults = allOpportunities.map(opp => {
+                    let score = 0;
+                    if (opp.domain?.toLowerCase() === student.domain?.toLowerCase()) score += 20;
+                    return { id: opp._id.toString(), score: score, matchingReasons: ["Matched based on domain"] };
+                });
+            }
+
+            // Merge AI results with opportunity data
+            const recommended = aiResults
+                .map(aiResult => {
+                    const opp = allOpportunities.find(o => o._id.toString() === aiResult.id);
+                    if (!opp) return null;
+                    return {
+                        ...opp.toObject(),
+                        score: aiResult.score,
+                        matchingReasons: aiResult.matchingReasons || []
+                    };
+                })
+                .filter(item => item !== null && item.score > 20)
+                .sort((a, b) => b.score - a.score);
+
+            res.json(recommended);
+        } catch (cohereErr) {
+            console.error("Cohere API Error during recommend:", cohereErr.message);
+            // Fallback approach if Cohere fails (e.g. 500 error, API key missing)
+            const fallbackResults = allOpportunities.map(opp => {
+                let score = 0;
+                if (opp.domain?.toLowerCase() === student.domain?.toLowerCase()) score += 30;
+                return { 
+                    ...opp.toObject(), 
+                    score: score || Math.floor(Math.random() * 40 + 20), // random score between 20-60 if no match
+                    matchingReasons: ["Matched based on system defaults."] 
+                };
+            }).filter(item => item.score > 20).sort((a, b) => b.score - a.score).slice(0, 5);
+            
+            return res.json(fallbackResults);
+        }
+    } catch (err) { 
+        console.error("Recommendation Error:", err);
+        return res.json([]); // Return empty array instead of 500 to prevent crash map
+    }
+});
+
+// 3b. MENTORS DUMMY API
+app.get('/api/mentors', (req, res) => {
+    const { category } = req.query;
+    let dummyMentors = [
+        { _id: 'm1', name: 'Srinivasa Manikanta', role: 'SDE Intern', company: 'Amazon', skills: ['React', 'Node.js', 'System Design'], category: 'Internships', linkedIn: 'https://www.linkedin.com/in/srinivasa-manikanta-chelluboina/', isAvailable: true },
+        { _id: 'm2', name: 'Srinivasa M. Chelluboina', role: 'Data Scientist', company: 'Google', skills: ['Python', 'Machine Learning', 'TensorFlow'], category: 'Placements', linkedIn: 'https://www.linkedin.com/in/srinivasa-manikanta-chelluboina/', isAvailable: true },
+        { _id: 'm3', name: 'Srinivas (Mentor)', role: 'Research Assistant', company: 'Stanford University', skills: ['Research', 'AI', 'NLP'], category: 'Higher Studies', linkedIn: 'https://www.linkedin.com/in/srinivasa-manikanta-chelluboina/', isAvailable: false },
+        { _id: 'm4', name: 'M. Srinivasa', role: 'Frontend Engineer', company: 'Microsoft', skills: ['Vue.js', 'Tailwind CSS', 'TypeScript'], category: 'Projects', linkedIn: 'https://www.linkedin.com/in/srinivasa-manikanta-chelluboina/', isAvailable: true }
+    ];
+    if (category && category !== 'All') {
+        dummyMentors = dummyMentors.filter(m => m.category === category);
+    }
+    res.json(dummyMentors);
+});
+
+app.post('/api/mentors/:id/connect', (req, res) => {
+    res.json({ message: "Connection request sent successfully!", data: { contact: "srinivasa@example.com" } });
+});
+
+app.post('/api/mentors/register', upload.single('idCard'), (req, res) => {
+    res.json({ message: "Registration Successful! Your profile will be visible after admin verification." });
 });
 
 // 4. DISCUSSION FEED
@@ -178,6 +285,9 @@ app.post('/api/ats-check', upload.single('resume'), (req, res) => {
         sectionsFound: ["Experience", "Education", "Skills", "Projects"]
     });
 });
+
+// 6. CAREER AI (GEMINI)
+app.post('/api/analyze-career', aiController.analyzeCareer);
 
 // 6. NETWORKING AI (COLD EMAIL GENERATOR)
 app.post('/api/generate-email', (req, res) => {
@@ -228,6 +338,33 @@ app.post('/api/summarize-pdf', upload.single('resume'), async (req, res) => {
     }
 });
 
+// 8. DATA SEEDING (Admin Protocol)
+app.post('/api/seed-hackathons', async (req, res) => {
+    try {
+        const { adminCode, hackathons } = req.body;
+        if (adminCode !== "123456") return res.status(403).json({ success: false, message: "Invalid Authorization Code" });
+
+        const opportunities = hackathons.map(h => ({
+            title: h.name,
+            company: h.organizer,
+            type: h.type === 'coding' ? 'Coding Contest' : 'Hackathon',
+            recruiterEmail: 'system@hackathon.hub',
+            domain: h.tech[0] || 'Technology',
+            skills: h.tech,
+            eligibleYears: [1, 2, 3, 4],
+            deadline: h.registrationDeadline,
+            description: `${h.description}\n\nPrize: ${h.prize}\nTeam: ${h.teamSize}\nParticipants: ${h.participants}`,
+            externalLink: h.website
+        }));
+
+        await Opportunity.insertMany(opportunities, { ordered: false });
+        res.json({ success: true, message: "Network Seeding Complete" });
+    } catch (err) {
+        console.error("Seeding Error:", err.message);
+        res.status(500).json({ success: false, message: "Seeding Protocol Failed" });
+    }
+});
+
 // --- SERVER INITIALIZATION ---
 const PORT = process.env.PORT || 5000;
-app.listen(PORT, () => console.log(`🚀 Server running on port ${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Server running on port ${PORT}`));

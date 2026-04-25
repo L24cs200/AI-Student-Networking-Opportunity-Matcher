@@ -12,7 +12,7 @@ const OpportunitySchema = new mongoose.Schema({
   },
   type: { 
     type: String, 
-    enum: ['Internship', 'Hackathon', 'Job', 'Scholarship'], // Restricts to your specific categories
+    enum: ['Internship', 'Hackathon', 'Job', 'Scholarship', 'Research', 'Coding Contest', 'Technical Event'], // Restricts to your specific categories
     required: true 
   },
   
@@ -42,6 +42,10 @@ const OpportunitySchema = new mongoose.Schema({
   },
   description: { 
     type: String 
+  },
+  externalLink: {
+    type: String,
+    trim: true
   },
   createdAt: { 
     type: Date, 
